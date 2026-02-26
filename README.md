@@ -135,6 +135,12 @@ Write per-task debug artifacts:
 python3 arc_benchmark_runner.py --arc-dir /path/to/arc/tasks --debug-dir /path/to/debug
 ```
 
+Split-aware evaluation (deterministic by task id hash):
+
+```bash
+python3 arc_benchmark_runner.py --mode split --arc-dir /path/to/arc/tasks --split-seed 7 --val-frac 0.15 --test-frac 0.15
+```
+
 Run auto episodes on a Jericho-compatible game file:
 
 ```bash
