@@ -141,6 +141,12 @@ Split-aware evaluation (deterministic by task id hash):
 python3 arc_benchmark_runner.py --mode split --arc-dir /path/to/arc/tasks --split-seed 7 --val-frac 0.15 --test-frac 0.15
 ```
 
+Repeated split evaluation with confidence summaries:
+
+```bash
+python3 arc_benchmark_runner.py --mode split --arc-dir /path/to/arc/tasks --num-splits 5 --split-seed 7
+```
+
 Run auto episodes on a Jericho-compatible game file:
 
 ```bash

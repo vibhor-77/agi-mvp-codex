@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 from arc_agi_mvp import (
     evaluate_arc_directory,
@@ -112,11 +113,84 @@ def evaluate_subset(
 
     if total_cases == 0:
         print(f"[{label}] No evaluable ARC test cases.")
-        return
+        return {"cases_total": 0, "cases_solved": 0, "tasks_total": seen_tasks, "tasks_solved": 0}
     print(
         f"[{label}] case_accuracy={solved_cases}/{total_cases}={solved_cases/max(total_cases,1):.4f} "
         f"task_accuracy={solved_tasks}/{seen_tasks}={solved_tasks/max(seen_tasks,1):.4f}"
     )
+    return {
+        "cases_total": total_cases,
+        "cases_solved": solved_cases,
+        "tasks_total": seen_tasks,
+        "tasks_solved": solved_tasks,
+    }
+
+
+def wilson_interval(k: int, n: int, z: float = 1.96) -> Tuple[float, float]:
+    if n <= 0:
+        return 0.0, 0.0
+    phat = k / n
+    denom = 1.0 + (z * z) / n
+    center = (phat + (z * z) / (2 * n)) / denom
+    margin = (z / denom) * math.sqrt((phat * (1 - phat) / n) + (z * z) / (4 * n * n))
+    lo = max(0.0, center - margin)
+    hi = min(1.0, center + margin)
+    return lo, hi
+
+
+def mean_ci(values: List[float], z: float = 1.96) -> Tuple[float, float, float]:
+    if not values:
+        return 0.0, 0.0, 0.0
+    m = sum(values) / len(values)
+    if len(values) == 1:
+        return m, m, m
+    var = sum((x - m) ** 2 for x in values) / (len(values) - 1)
+    se = math.sqrt(var / len(values))
+    return m, max(0.0, m - z * se), min(1.0, m + z * se)
+
+
+def summarize_repeated(results: List[Dict[str, Dict[str, int]]]) -> None:
+    for split in ("train", "val", "test"):
+        case_rates: List[float] = []
+        task_rates: List[float] = []
+        total_cases = 0
+        total_cases_solved = 0
+        total_tasks = 0
+        total_tasks_solved = 0
+
+        for run in results:
+            r = run.get(split, {})
+            ctot = int(r.get("cases_total", 0))
+            csol = int(r.get("cases_solved", 0))
+            ttot = int(r.get("tasks_total", 0))
+            tsol = int(r.get("tasks_solved", 0))
+            if ctot > 0:
+                case_rates.append(csol / ctot)
+                total_cases += ctot
+                total_cases_solved += csol
+            if ttot > 0:
+                task_rates.append(tsol / ttot)
+                total_tasks += ttot
+                total_tasks_solved += tsol
+
+        if not case_rates and not task_rates:
+            print(f"[{split}] repeated: no evaluable data")
+            continue
+
+        if case_rates:
+            m, lo, hi = mean_ci(case_rates)
+            wlo, whi = wilson_interval(total_cases_solved, total_cases)
+            print(
+                f"[{split}] repeated case_rate_mean={m:.4f} mean95=[{lo:.4f},{hi:.4f}] "
+                f"pooled={total_cases_solved}/{total_cases} pooled95=[{wlo:.4f},{whi:.4f}]"
+            )
+        if task_rates:
+            m, lo, hi = mean_ci(task_rates)
+            wlo, whi = wilson_interval(total_tasks_solved, total_tasks)
+            print(
+                f"[{split}] repeated task_rate_mean={m:.4f} mean95=[{lo:.4f},{hi:.4f}] "
+                f"pooled={total_tasks_solved}/{total_tasks} pooled95=[{wlo:.4f},{whi:.4f}]"
+            )
 
 
 def parse_args() -> argparse.Namespace:
@@ -132,6 +206,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--split-seed", type=int, default=7)
     p.add_argument("--val-frac", type=float, default=0.15)
     p.add_argument("--test-frac", type=float, default=0.15)
+    p.add_argument("--num-splits", type=int, default=1, help="Number of consecutive split seeds to evaluate")
     return p.parse_args()
 
 
@@ -144,38 +219,46 @@ def main() -> None:
             return
         if args.max_tasks > 0:
             tasks = tasks[: args.max_tasks]
-        train, val, test = split_tasks(tasks, args.split_seed, args.val_frac, args.test_frac)
-        print(
-            f"split_seed={args.split_seed} total={len(tasks)} "
-            f"train={len(train)} val={len(val)} test={len(test)}"
-        )
-        evaluate_subset(
-            train,
-            "train",
-            args.max_depth,
-            args.beam_width,
-            args.lambda_complexity,
-            args.require_test_output,
-            args.debug_dir,
-        )
-        evaluate_subset(
-            val,
-            "val",
-            args.max_depth,
-            args.beam_width,
-            args.lambda_complexity,
-            args.require_test_output,
-            args.debug_dir,
-        )
-        evaluate_subset(
-            test,
-            "test",
-            args.max_depth,
-            args.beam_width,
-            args.lambda_complexity,
-            args.require_test_output,
-            args.debug_dir,
-        )
+        all_results: List[Dict[str, Dict[str, int]]] = []
+        for i in range(args.num_splits):
+            seed = args.split_seed + i
+            train, val, test = split_tasks(tasks, seed, args.val_frac, args.test_frac)
+            print(
+                f"split_seed={seed} total={len(tasks)} "
+                f"train={len(train)} val={len(val)} test={len(test)}"
+            )
+            run_result: Dict[str, Dict[str, int]] = {}
+            run_result["train"] = evaluate_subset(
+                train,
+                "train",
+                args.max_depth,
+                args.beam_width,
+                args.lambda_complexity,
+                args.require_test_output,
+                args.debug_dir,
+            )
+            run_result["val"] = evaluate_subset(
+                val,
+                "val",
+                args.max_depth,
+                args.beam_width,
+                args.lambda_complexity,
+                args.require_test_output,
+                args.debug_dir,
+            )
+            run_result["test"] = evaluate_subset(
+                test,
+                "test",
+                args.max_depth,
+                args.beam_width,
+                args.lambda_complexity,
+                args.require_test_output,
+                args.debug_dir,
+            )
+            all_results.append(run_result)
+        if args.num_splits > 1:
+            print(f"\nRepeated split summary over {args.num_splits} seeds:")
+            summarize_repeated(all_results)
         return
 
     evaluate_arc_directory(
