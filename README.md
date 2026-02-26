@@ -148,5 +148,5 @@ Current toy baseline:
 
 Current local ARC benchmark baseline (`data/arc/tasks` in this workspace):
 
-- case accuracy: `6/7 = 0.8571`
-- task accuracy: `5/6 = 0.8333`
+- case accuracy: `7/7 = 1.0000`
+- task accuracy: `6/6 = 1.0000`

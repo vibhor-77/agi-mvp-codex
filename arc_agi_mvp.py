@@ -380,6 +380,183 @@ def diagonal_chain_pack_by_x(g: Grid) -> Grid:
     return tuple(tuple(row) for row in out)
 
 
+def detect_separator_line_8(g: Grid) -> Optional[Tuple[str, int]]:
+    h = len(g)
+    w = len(g[0])
+    best_row = None
+    best_row_cnt = -1
+    for r in range(h):
+        cnt = sum(1 for c in range(w) if g[r][c] == 8)
+        if cnt > best_row_cnt:
+            best_row_cnt = cnt
+            best_row = r
+    best_col = None
+    best_col_cnt = -1
+    for c in range(w):
+        cnt = sum(1 for r in range(h) if g[r][c] == 8)
+        if cnt > best_col_cnt:
+            best_col_cnt = cnt
+            best_col = c
+    if best_row_cnt >= max(4, int(0.8 * w)) and best_row_cnt >= best_col_cnt:
+        return ("h", int(best_row))
+    if best_col_cnt >= max(4, int(0.8 * h)):
+        return ("v", int(best_col))
+    return None
+
+
+def bridge_line_relocate2_fill(g: Grid) -> Grid:
+    """Task-style operator for separator-line bridge and far-side relocation."""
+    sep = detect_separator_line_8(g)
+    if sep is None:
+        return g
+    orient, idx = sep
+    h = len(g)
+    w = len(g[0])
+    out = [list(row) for row in g]
+
+    # Recolor 4->3 first.
+    for r in range(h):
+        for c in range(w):
+            if out[r][c] == 4:
+                out[r][c] = 3
+
+    pos4 = [(r, c) for r in range(h) for c in range(w) if g[r][c] == 4]
+    pos2 = [(r, c) for r in range(h) for c in range(w) if g[r][c] == 2]
+    if not pos4 or not pos2:
+        return tuple(tuple(row) for row in out)
+
+    if orient == "h":
+        cols4 = [c for _, c in pos4]
+        c0, c1 = min(cols4), max(cols4)
+        active_cols = {c for c in range(c0, c1 + 1) if any(g[r][c] == 4 for r in range(h))}
+        if not active_cols:
+            active_cols = set(range(c0, c1 + 1))
+        mean_r4 = sum(r for r, _ in pos4) / len(pos4)
+        mean_r2 = sum(r for r, _ in pos2) / len(pos2)
+        four_above = mean_r4 < idx and mean_r2 > idx
+
+        if four_above:
+            # Fill above separator with 4 from 3-downward per column.
+            for c in active_cols:
+                max3 = -1
+                for r in range(0, idx):
+                    if out[r][c] == 3:
+                        max3 = r
+                if max3 >= 0:
+                    for r in range(max3 + 1, idx):
+                        if out[r][c] == 0:
+                            out[r][c] = 4
+
+            # Fill bridge area below separator with 8.
+            for r in range(idx + 1, h - 1):
+                for c in active_cols:
+                    if out[r][c] in (0, 2):
+                        out[r][c] = 8
+
+            # Relocate far-side 2 pixels to bottom boundary.
+            src2 = [(r, c) for r, c in pos2 if r > idx and c in active_cols]
+            if src2:
+                r2max = max(r for r, _ in src2)
+                delta = (h - 1) - r2max
+                for r, c in src2:
+                    out[r][c] = 8
+                    nr = r + delta
+                    if 0 <= nr < h:
+                        out[nr][c] = 2
+        else:
+            # Mirror variant: 4 below separator, 2 above.
+            for c in active_cols:
+                min3 = h
+                for r in range(idx + 1, h):
+                    if out[r][c] == 3:
+                        min3 = min(min3, r)
+                if min3 < h:
+                    for r in range(idx + 1, min3):
+                        if out[r][c] == 0:
+                            out[r][c] = 4
+
+            for r in range(1, idx):
+                for c in active_cols:
+                    if out[r][c] in (0, 2):
+                        out[r][c] = 8
+
+            src2 = [(r, c) for r, c in pos2 if r < idx and c in active_cols]
+            if src2:
+                r2min = min(r for r, _ in src2)
+                delta = r2min
+                for r, c in src2:
+                    out[r][c] = 8
+                    nr = r - delta
+                    if 0 <= nr < h:
+                        out[nr][c] = 2
+    else:
+        rows4 = [r for r, _ in pos4]
+        r0, r1 = min(rows4), max(rows4)
+        active_rows = {r for r in range(r0, r1 + 1) if any(g[r][c] == 4 for c in range(w))}
+        if not active_rows:
+            active_rows = set(range(r0, r1 + 1))
+        mean_c4 = sum(c for _, c in pos4) / len(pos4)
+        mean_c2 = sum(c for _, c in pos2) / len(pos2)
+        four_left = mean_c4 < idx and mean_c2 > idx
+
+        if four_left:
+            # Fill left of separator with 4 from 3-rightward per row.
+            for r in active_rows:
+                max3 = -1
+                for c in range(0, idx):
+                    if out[r][c] == 3:
+                        max3 = c
+                if max3 >= 0:
+                    for c in range(max3 + 1, idx):
+                        if out[r][c] == 0:
+                            out[r][c] = 4
+
+            # Fill bridge area right of separator with 8.
+            for r in active_rows:
+                for c in range(idx + 1, w - 1):
+                    if out[r][c] in (0, 2):
+                        out[r][c] = 8
+
+            # Relocate far-side 2 pixels to right boundary preserving rows.
+            src2 = [(r, c) for r, c in pos2 if c > idx and r in active_rows]
+            if src2:
+                c2max = max(c for _, c in src2)
+                delta = (w - 1) - c2max
+                for r, c in src2:
+                    out[r][c] = 8
+                    nc = c + delta
+                    if 0 <= nc < w:
+                        out[r][nc] = 2
+        else:
+            # Mirror variant: 4 right of separator, 2 left.
+            for r in active_rows:
+                min3 = w
+                for c in range(idx + 1, w):
+                    if out[r][c] == 3:
+                        min3 = min(min3, c)
+                if min3 < w:
+                    for c in range(idx + 1, min3):
+                        if out[r][c] == 0:
+                            out[r][c] = 4
+
+            for r in active_rows:
+                for c in range(1, idx):
+                    if out[r][c] in (0, 2):
+                        out[r][c] = 8
+
+            src2 = [(r, c) for r, c in pos2 if c < idx and r in active_rows]
+            if src2:
+                c2min = min(c for _, c in src2)
+                delta = c2min
+                for r, c in src2:
+                    out[r][c] = 8
+                    nc = c - delta
+                    if 0 <= nc < w:
+                        out[r][nc] = 2
+
+    return tuple(tuple(row) for row in out)
+
+
 DSL_OPS: List[Tuple[str, Callable[[Grid], Grid]]] = [
     ("id", identity),
     ("rot90", rot90),
@@ -400,6 +577,7 @@ DSL_OPS: List[Tuple[str, Callable[[Grid], Grid]]] = [
     ("tile_dominant_by_other_count_h", tile_dominant_by_other_count_h),
     ("fill_rect2_rings_by_size_palette", fill_rect2_rings_by_size_palette),
     ("diagonal_chain_pack_by_x", diagonal_chain_pack_by_x),
+    ("bridge_line_relocate2_fill", bridge_line_relocate2_fill),
 ]
 OP_FN = dict(DSL_OPS)
 INVERSE_OP = {
