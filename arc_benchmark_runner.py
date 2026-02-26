@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import math
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -193,6 +194,121 @@ def summarize_repeated(results: List[Dict[str, Dict[str, int]]]) -> None:
             )
 
 
+def build_repeated_summary(results: List[Dict[str, Dict[str, int]]]) -> Dict[str, Dict[str, float]]:
+    out: Dict[str, Dict[str, float]] = {}
+    for split in ("train", "val", "test"):
+        case_rates: List[float] = []
+        task_rates: List[float] = []
+        total_cases = 0
+        total_cases_solved = 0
+        total_tasks = 0
+        total_tasks_solved = 0
+
+        for run in results:
+            r = run.get(split, {})
+            ctot = int(r.get("cases_total", 0))
+            csol = int(r.get("cases_solved", 0))
+            ttot = int(r.get("tasks_total", 0))
+            tsol = int(r.get("tasks_solved", 0))
+            if ctot > 0:
+                case_rates.append(csol / ctot)
+                total_cases += ctot
+                total_cases_solved += csol
+            if ttot > 0:
+                task_rates.append(tsol / ttot)
+                total_tasks += ttot
+                total_tasks_solved += tsol
+
+        record: Dict[str, float] = {
+            "cases_total": float(total_cases),
+            "cases_solved": float(total_cases_solved),
+            "tasks_total": float(total_tasks),
+            "tasks_solved": float(total_tasks_solved),
+        }
+        if case_rates:
+            m, lo, hi = mean_ci(case_rates)
+            wlo, whi = wilson_interval(total_cases_solved, total_cases)
+            record.update(
+                {
+                    "case_rate_mean": m,
+                    "case_rate_mean_ci_lo": lo,
+                    "case_rate_mean_ci_hi": hi,
+                    "case_rate_pooled": total_cases_solved / max(total_cases, 1),
+                    "case_rate_pooled_ci_lo": wlo,
+                    "case_rate_pooled_ci_hi": whi,
+                }
+            )
+        if task_rates:
+            m, lo, hi = mean_ci(task_rates)
+            wlo, whi = wilson_interval(total_tasks_solved, total_tasks)
+            record.update(
+                {
+                    "task_rate_mean": m,
+                    "task_rate_mean_ci_lo": lo,
+                    "task_rate_mean_ci_hi": hi,
+                    "task_rate_pooled": total_tasks_solved / max(total_tasks, 1),
+                    "task_rate_pooled_ci_lo": wlo,
+                    "task_rate_pooled_ci_hi": whi,
+                }
+            )
+        out[split] = record
+    return out
+
+
+def write_summary_json(path: str, payload: Dict) -> None:
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+
+
+def write_summary_csv(path: str, payload: Dict) -> None:
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    per_seed_rows = payload.get("per_seed", [])
+    repeated = payload.get("repeated", {})
+    lines = []
+    lines.append("section,seed,split,cases_solved,cases_total,tasks_solved,tasks_total,case_rate,task_rate")
+    for row in per_seed_rows:
+        lines.append(
+            "per_seed,{seed},{split},{cases_solved},{cases_total},{tasks_solved},{tasks_total},{case_rate:.6f},{task_rate:.6f}".format(
+                seed=row["seed"],
+                split=row["split"],
+                cases_solved=row["cases_solved"],
+                cases_total=row["cases_total"],
+                tasks_solved=row["tasks_solved"],
+                tasks_total=row["tasks_total"],
+                case_rate=row["case_rate"],
+                task_rate=row["task_rate"],
+            )
+        )
+    lines.append("")
+    lines.append(
+        "section,split,case_rate_mean,case_rate_mean_ci_lo,case_rate_mean_ci_hi,case_rate_pooled,case_rate_pooled_ci_lo,case_rate_pooled_ci_hi,task_rate_mean,task_rate_mean_ci_lo,task_rate_mean_ci_hi,task_rate_pooled,task_rate_pooled_ci_lo,task_rate_pooled_ci_hi"
+    )
+    for split in ("train", "val", "test"):
+        r = repeated.get(split, {})
+        lines.append(
+            "repeated,{split},{cr_m:.6f},{cr_lo:.6f},{cr_hi:.6f},{cr_p:.6f},{crp_lo:.6f},{crp_hi:.6f},{tr_m:.6f},{tr_lo:.6f},{tr_hi:.6f},{tr_p:.6f},{trp_lo:.6f},{trp_hi:.6f}".format(
+                split=split,
+                cr_m=r.get("case_rate_mean", 0.0),
+                cr_lo=r.get("case_rate_mean_ci_lo", 0.0),
+                cr_hi=r.get("case_rate_mean_ci_hi", 0.0),
+                cr_p=r.get("case_rate_pooled", 0.0),
+                crp_lo=r.get("case_rate_pooled_ci_lo", 0.0),
+                crp_hi=r.get("case_rate_pooled_ci_hi", 0.0),
+                tr_m=r.get("task_rate_mean", 0.0),
+                tr_lo=r.get("task_rate_mean_ci_lo", 0.0),
+                tr_hi=r.get("task_rate_mean_ci_hi", 0.0),
+                tr_p=r.get("task_rate_pooled", 0.0),
+                trp_lo=r.get("task_rate_pooled_ci_lo", 0.0),
+                trp_hi=r.get("task_rate_pooled_ci_hi", 0.0),
+            )
+        )
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="ARC benchmark runner")
     p.add_argument("--arc-dir", type=str, required=True, help="Directory containing ARC *.json task files")
@@ -207,6 +323,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--val-frac", type=float, default=0.15)
     p.add_argument("--test-frac", type=float, default=0.15)
     p.add_argument("--num-splits", type=int, default=1, help="Number of consecutive split seeds to evaluate")
+    p.add_argument("--summary-json", type=str, default="", help="Optional path to write summary JSON")
+    p.add_argument("--summary-csv", type=str, default="", help="Optional path to write summary CSV")
     return p.parse_args()
 
 
@@ -220,6 +338,7 @@ def main() -> None:
         if args.max_tasks > 0:
             tasks = tasks[: args.max_tasks]
         all_results: List[Dict[str, Dict[str, int]]] = []
+        per_seed_rows: List[Dict[str, float]] = []
         for i in range(args.num_splits):
             seed = args.split_seed + i
             train, val, test = split_tasks(tasks, seed, args.val_frac, args.test_frac)
@@ -256,9 +375,48 @@ def main() -> None:
                 args.debug_dir,
             )
             all_results.append(run_result)
+            for split in ("train", "val", "test"):
+                r = run_result.get(split, {})
+                ctot = int(r.get("cases_total", 0))
+                csol = int(r.get("cases_solved", 0))
+                ttot = int(r.get("tasks_total", 0))
+                tsol = int(r.get("tasks_solved", 0))
+                per_seed_rows.append(
+                    {
+                        "seed": float(seed),
+                        "split": split,
+                        "cases_total": float(ctot),
+                        "cases_solved": float(csol),
+                        "tasks_total": float(ttot),
+                        "tasks_solved": float(tsol),
+                        "case_rate": (csol / ctot) if ctot > 0 else 0.0,
+                        "task_rate": (tsol / ttot) if ttot > 0 else 0.0,
+                    }
+                )
+
+        summary_payload: Dict = {
+            "config": {
+                "arc_dir": args.arc_dir,
+                "max_depth": args.max_depth,
+                "beam_width": args.beam_width,
+                "lambda_complexity": args.lambda_complexity,
+                "split_seed_start": args.split_seed,
+                "num_splits": args.num_splits,
+                "val_frac": args.val_frac,
+                "test_frac": args.test_frac,
+            },
+            "per_seed": per_seed_rows,
+            "repeated": build_repeated_summary(all_results),
+        }
         if args.num_splits > 1:
             print(f"\nRepeated split summary over {args.num_splits} seeds:")
             summarize_repeated(all_results)
+        if args.summary_json:
+            write_summary_json(args.summary_json, summary_payload)
+            print(f"wrote summary json: {args.summary_json}")
+        if args.summary_csv:
+            write_summary_csv(args.summary_csv, summary_payload)
+            print(f"wrote summary csv: {args.summary_csv}")
         return
 
     evaluate_arc_directory(

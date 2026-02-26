@@ -147,6 +147,12 @@ Repeated split evaluation with confidence summaries:
 python3 arc_benchmark_runner.py --mode split --arc-dir /path/to/arc/tasks --num-splits 5 --split-seed 7
 ```
 
+Export repeated split metrics:
+
+```bash
+python3 arc_benchmark_runner.py --mode split --arc-dir /path/to/arc/tasks --num-splits 5 --summary-json /path/to/summary.json --summary-csv /path/to/summary.csv
+```
+
 Run auto episodes on a Jericho-compatible game file:
 
 ```bash
