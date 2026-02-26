@@ -55,9 +55,10 @@ File: `zork_mvp_agent.py`
 
 What it implements:
 
-- Action selection with exploration-exploitation (UCB).
+- Action selection with state-aware exploration-exploitation (global + local UCB).
 - Feedback shaping from textual responses.
-- Tiny memory over seen tokens.
+- Transition novelty and repeat penalties.
+- Goal progress rewards (key, unlock, enter new room).
 - Toy Zork-like environment for local validation.
 
 Run:
@@ -66,14 +67,20 @@ Run:
 python3 zork_mvp_agent.py
 ```
 
+Evaluate:
+
+```bash
+python3 zork_mvp_agent.py --mode eval --episodes 100 --max-steps 25
+```
+
 ## 2) ARC AGI (abstraction + composability)
 
 File: `arc_agi_mvp.py`
 
 What it implements:
 
-- Searches compositional programs:
-  - spatial transform (`id`, rotations, flips)
+- Searches compositional programs with beam search:
+  - spatial DSL (`id`, rotations, flips, shifts, crop/trim)
   - optional inferred color map
 - Learns from train input/output pairs.
 - Applies learned program to a test input.
@@ -83,3 +90,14 @@ Run:
 ```bash
 python3 arc_agi_mvp.py
 ```
+
+Evaluate toy suite:
+
+```bash
+python3 arc_agi_mvp.py --mode eval
+```
+
+Current toy baseline:
+
+- Zork toy solve rate: `1.000` over 100 episodes
+- ARC toy suite solve rate: `3/3`

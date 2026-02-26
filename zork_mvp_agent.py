@@ -9,6 +9,7 @@ Focus:
 
 from __future__ import annotations
 
+import argparse
 import math
 import random
 import re
@@ -68,19 +69,26 @@ class ZorkMVPAagent:
     rng_seed: int = 7
     seen_tokens: Dict[str, int] = field(default_factory=dict)
     stats: Dict[str, ActionStats] = field(default_factory=dict)
+    state_action_stats: Dict[Tuple[str, str], ActionStats] = field(default_factory=dict)
+    transition_counts: Dict[Tuple[str, str, str], int] = field(default_factory=dict)
+    goal_flags: Dict[str, bool] = field(default_factory=dict)
+    current_obs: str = ""
     t: int = 0
 
     def __post_init__(self) -> None:
         self.rng = random.Random(self.rng_seed)
         for action in self.actions:
             self.stats[action] = ActionStats()
+        self.goal_flags = {"has_key": False, "door_unlocked": False, "entered_new_room": False}
 
     def update_memory(self, observation: str) -> None:
+        self.current_obs = observation
         for token in tokenize(observation):
             self.seen_tokens[token] = self.seen_tokens.get(token, 0) + 1
 
     def choose_action(self) -> str:
         self.t += 1
+        state_sig = self._state_signature(self.current_obs)
         # Try each action at least once.
         for action, st in self.stats.items():
             if st.pulls == 0:
@@ -89,10 +97,16 @@ class ZorkMVPAagent:
         best = None
         best_score = -1e18
         for action, st in self.stats.items():
-            exploit = st.mean_reward
-            explore = self.exploration_c * math.sqrt(math.log(self.t + 1) / st.pulls)
+            local = self.state_action_stats.get((state_sig, action))
+            local_mean = local.mean_reward if local is not None and local.pulls > 0 else 0.0
+            exploit = 0.65 * st.mean_reward + 0.35 * local_mean
+            explore_denom = local.pulls if local is not None and local.pulls > 0 else st.pulls
+            explore = self.exploration_c * math.sqrt(math.log(self.t + 1) / max(explore_denom, 1))
             novelty_bonus = 0.03 if self._action_mentions_unseen_token(action) else 0.0
-            score = exploit + explore + novelty_bonus
+            transition_novelty = 0.25 / (1 + self._transition_repeats(state_sig, action))
+            repeat_penalty = 0.15 * self._transition_repeats(state_sig, action)
+            affordance_bonus = self._affordance_bonus(state_sig, action)
+            score = exploit + explore + novelty_bonus + transition_novelty + affordance_bonus - repeat_penalty
             if score > best_score:
                 best_score = score
                 best = action
@@ -105,12 +119,74 @@ class ZorkMVPAagent:
         return False
 
     def learn(self, action: str, feedback: str) -> float:
-        r = reward_from_feedback(feedback)
+        prev_state = self._state_signature(self.current_obs)
+        next_state = self._state_signature(feedback)
+        r = reward_from_feedback(feedback) + self._goal_progress_reward(feedback)
         st = self.stats[action]
         st.pulls += 1
         st.total_reward += r
+        key = (prev_state, action)
+        local = self.state_action_stats.get(key)
+        if local is None:
+            local = ActionStats()
+            self.state_action_stats[key] = local
+        local.pulls += 1
+        local.total_reward += r
+        tr = (prev_state, action, next_state)
+        self.transition_counts[tr] = self.transition_counts.get(tr, 0) + 1
         self.update_memory(feedback)
         return r
+
+    def _state_signature(self, observation: str) -> str:
+        s = observation.lower()
+        has_key = "carrying: brass key" in s or "holding the brass key" in s or "already have the key" in s
+        door_unlocked = "door is unlocked" in s or "you unlock the door" in s
+        door_locked = "door is locked" in s or "locked door" in s
+        seen_corridor = "corridor" in s
+        return (
+            f"key={int(has_key)}|unlocked={int(door_unlocked)}|locked={int(door_locked)}|"
+            f"corridor={int(seen_corridor)}"
+        )
+
+    def _transition_repeats(self, state_sig: str, action: str) -> int:
+        total = 0
+        for (s, a, _), c in self.transition_counts.items():
+            if s == state_sig and a == action:
+                total += c
+        return total
+
+    def _goal_progress_reward(self, feedback: str) -> float:
+        s = feedback.lower()
+        reward = 0.0
+        if not self.goal_flags["has_key"] and (
+            "taken" in s or "carrying: brass key" in s or "holding the brass key" in s
+        ):
+            self.goal_flags["has_key"] = True
+            reward += 2.0
+        if not self.goal_flags["door_unlocked"] and ("you unlock the door" in s or "door is unlocked" in s):
+            self.goal_flags["door_unlocked"] = True
+            reward += 2.0
+        if not self.goal_flags["entered_new_room"] and ("new room" in s or "score +1" in s):
+            self.goal_flags["entered_new_room"] = True
+            reward += 4.0
+        return reward
+
+    def _affordance_bonus(self, state_sig: str, action: str) -> float:
+        score = 0.0
+        has_key = "key=1" in state_sig
+        unlocked = "unlocked=1" in state_sig
+        corridor = "corridor=1" in state_sig
+        if not has_key and action == "take key":
+            score += 0.8
+        if has_key and not unlocked and action == "unlock door":
+            score += 1.0
+        if unlocked and action == "open door":
+            score += 0.7
+        if corridor and action == "north":
+            score += 1.5
+        if action in ("south", "east", "west"):
+            score -= 0.4
+        return score
 
 
 class ToyZorkEnv:
@@ -169,13 +245,14 @@ class ToyZorkEnv:
         return f"You are in a dusty room. The north door is {door_state}. {key_state}"
 
 
-def demo_episode(max_steps: int = 25) -> None:
+def demo_episode(max_steps: int = 25, seed: int = 7) -> bool:
     env = ToyZorkEnv()
-    agent = ZorkMVPAagent(actions=ACTION_SET)
+    agent = ZorkMVPAagent(actions=ACTION_SET, rng_seed=seed)
     obs = env.reset()
     agent.update_memory(obs)
     print("Initial:", obs)
     total = 0.0
+    solved = False
     for step in range(1, max_steps + 1):
         action = agent.choose_action()
         nxt, done = env.step(action)
@@ -183,13 +260,50 @@ def demo_episode(max_steps: int = 25) -> None:
         total += r
         print(f"step={step:02d} action={action!r} reward={r:+.1f} done={done} feedback={nxt}")
         if done:
+            solved = True
             break
     print(f"\nTotal shaped reward: {total:+.2f}")
     print("Top actions by mean reward:")
     ranked = sorted(agent.stats.items(), key=lambda kv: kv[1].mean_reward, reverse=True)
     for action, st in ranked[:5]:
         print(f"- {action:12s} pulls={st.pulls:2d} mean={st.mean_reward:+.3f}")
+    return solved
+
+
+def evaluate(episodes: int, max_steps: int, base_seed: int) -> None:
+    solved = 0
+    for i in range(episodes):
+        env = ToyZorkEnv()
+        agent = ZorkMVPAagent(actions=ACTION_SET, rng_seed=base_seed + i)
+        obs = env.reset()
+        agent.update_memory(obs)
+        hit = False
+        for step in range(max_steps):
+            action = agent.choose_action()
+            nxt, done = env.step(action)
+            agent.learn(action, nxt)
+            if done:
+                hit = True
+                break
+        solved += int(hit)
+    print(
+        f"episodes={episodes} max_steps={max_steps} solved={solved} "
+        f"solve_rate={solved / max(episodes, 1):.3f}"
+    )
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Zork MVP agent")
+    p.add_argument("--mode", choices=["demo", "eval"], default="demo")
+    p.add_argument("--max-steps", type=int, default=25)
+    p.add_argument("--episodes", type=int, default=30)
+    p.add_argument("--seed", type=int, default=7)
+    return p.parse_args()
 
 
 if __name__ == "__main__":
-    demo_episode()
+    args = parse_args()
+    if args.mode == "demo":
+        demo_episode(max_steps=args.max_steps, seed=args.seed)
+    else:
+        evaluate(episodes=args.episodes, max_steps=args.max_steps, base_seed=args.seed)
