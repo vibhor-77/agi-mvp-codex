@@ -74,6 +74,7 @@ class ZorkMVPAagent:
     goal_flags: Dict[str, bool] = field(default_factory=dict)
     current_obs: str = ""
     t: int = 0
+    planning_depth: int = 2
 
     def __post_init__(self) -> None:
         self.rng = random.Random(self.rng_seed)
@@ -106,7 +107,16 @@ class ZorkMVPAagent:
             transition_novelty = 0.25 / (1 + self._transition_repeats(state_sig, action))
             repeat_penalty = 0.15 * self._transition_repeats(state_sig, action)
             affordance_bonus = self._affordance_bonus(state_sig, action)
-            score = exploit + explore + novelty_bonus + transition_novelty + affordance_bonus - repeat_penalty
+            plan_bonus = self._plan_value(state_sig, action, depth=self.planning_depth)
+            score = (
+                exploit
+                + explore
+                + novelty_bonus
+                + transition_novelty
+                + affordance_bonus
+                + plan_bonus
+                - repeat_penalty
+            )
             if score > best_score:
                 best_score = score
                 best = action
@@ -188,6 +198,39 @@ class ZorkMVPAagent:
             score -= 0.4
         return score
 
+    def _estimate_transition_reward(self, state_sig: str, action: str) -> float:
+        local = self.state_action_stats.get((state_sig, action))
+        if local is not None and local.pulls > 0:
+            return local.mean_reward
+        global_st = self.stats[action]
+        if global_st.pulls > 0:
+            return 0.5 * global_st.mean_reward + 0.1
+        return 0.2
+
+    def _likely_next_state(self, state_sig: str, action: str) -> str:
+        best_next = state_sig
+        best_count = -1
+        for (s, a, nxt), c in self.transition_counts.items():
+            if s == state_sig and a == action and c > best_count:
+                best_next = nxt
+                best_count = c
+        return best_next
+
+    def _plan_value(self, state_sig: str, action: str, depth: int) -> float:
+        immediate = self._estimate_transition_reward(state_sig, action)
+        uncertainty_bonus = 0.2 / (1 + self._transition_repeats(state_sig, action))
+        if depth <= 1:
+            return 0.25 * immediate + uncertainty_bonus
+        next_state = self._likely_next_state(state_sig, action)
+        best_future = -1e9
+        for nxt_action in self.actions:
+            v = self._plan_value(next_state, nxt_action, depth - 1)
+            if v > best_future:
+                best_future = v
+        if best_future < -1e8:
+            best_future = 0.0
+        return 0.25 * immediate + 0.55 * best_future + uncertainty_bonus
+
 
 class ToyZorkEnv:
     """Small deterministic environment for local validation."""
@@ -247,7 +290,7 @@ class ToyZorkEnv:
 
 def demo_episode(max_steps: int = 25, seed: int = 7) -> bool:
     env = ToyZorkEnv()
-    agent = ZorkMVPAagent(actions=ACTION_SET, rng_seed=seed)
+    agent = ZorkMVPAagent(actions=ACTION_SET, rng_seed=seed, planning_depth=2)
     obs = env.reset()
     agent.update_memory(obs)
     print("Initial:", obs)
@@ -274,7 +317,7 @@ def evaluate(episodes: int, max_steps: int, base_seed: int) -> None:
     solved = 0
     for i in range(episodes):
         env = ToyZorkEnv()
-        agent = ZorkMVPAagent(actions=ACTION_SET, rng_seed=base_seed + i)
+        agent = ZorkMVPAagent(actions=ACTION_SET, rng_seed=base_seed + i, planning_depth=2)
         obs = env.reset()
         agent.update_memory(obs)
         hit = False
@@ -292,12 +335,29 @@ def evaluate(episodes: int, max_steps: int, base_seed: int) -> None:
     )
 
 
+def interactive_loop(max_steps: int, seed: int, planning_depth: int) -> None:
+    agent = ZorkMVPAagent(actions=ACTION_SET, rng_seed=seed, planning_depth=planning_depth)
+    print("Paste initial game observation:")
+    obs = input("> ").strip()
+    agent.update_memory(obs)
+    for step in range(1, max_steps + 1):
+        action = agent.choose_action()
+        print(f"[agent] step={step:02d} suggested_action={action}")
+        print("Paste game feedback for that action (or 'quit'):")
+        feedback = input("> ").strip()
+        if feedback.lower() in ("quit", "exit"):
+            break
+        reward = agent.learn(action, feedback)
+        print(f"[agent] shaped_reward={reward:+.2f}")
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Zork MVP agent")
-    p.add_argument("--mode", choices=["demo", "eval"], default="demo")
+    p.add_argument("--mode", choices=["demo", "eval", "interact"], default="demo")
     p.add_argument("--max-steps", type=int, default=25)
     p.add_argument("--episodes", type=int, default=30)
     p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--planning-depth", type=int, default=2)
     return p.parse_args()
 
 
@@ -305,5 +365,7 @@ if __name__ == "__main__":
     args = parse_args()
     if args.mode == "demo":
         demo_episode(max_steps=args.max_steps, seed=args.seed)
-    else:
+    elif args.mode == "eval":
         evaluate(episodes=args.episodes, max_steps=args.max_steps, base_seed=args.seed)
+    else:
+        interactive_loop(max_steps=args.max_steps, seed=args.seed, planning_depth=args.planning_depth)

@@ -10,6 +10,8 @@ Search space:
 from __future__ import annotations
 
 import argparse
+import json
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -449,12 +451,106 @@ def evaluate_suite(max_depth: int, beam_width: int, lambda_complexity: float) ->
     print(f"\nARC toy solve_rate={solved}/{len(tasks)} = {solved / max(len(tasks), 1):.3f}")
 
 
+def load_arc_tasks(arc_dir: str) -> List[Tuple[str, List[Tuple[Grid, Grid]], List[Tuple[Grid, Optional[Grid]]]]]:
+    root = Path(arc_dir)
+    tasks: List[Tuple[str, List[Tuple[Grid, Grid]], List[Tuple[Grid, Optional[Grid]]]]] = []
+    if not root.exists():
+        return tasks
+
+    for path in sorted(root.glob("*.json")):
+        with path.open("r", encoding="utf-8") as f:
+            raw = json.load(f)
+        train_pairs: List[Tuple[Grid, Grid]] = []
+        test_pairs: List[Tuple[Grid, Optional[Grid]]] = []
+
+        for ex in raw.get("train", []):
+            if "input" in ex and "output" in ex:
+                train_pairs.append((to_grid(ex["input"]), to_grid(ex["output"])))
+        for ex in raw.get("test", []):
+            if "input" in ex:
+                out = to_grid(ex["output"]) if "output" in ex else None
+                test_pairs.append((to_grid(ex["input"]), out))
+
+        if train_pairs and test_pairs:
+            tasks.append((path.stem, train_pairs, test_pairs))
+    return tasks
+
+
+def evaluate_arc_directory(
+    arc_dir: str,
+    max_depth: int,
+    beam_width: int,
+    lambda_complexity: float,
+    max_tasks: int,
+    require_test_output: bool,
+) -> None:
+    tasks = load_arc_tasks(arc_dir)
+    if not tasks:
+        print(f"No ARC tasks found in: {arc_dir}")
+        return
+
+    total_cases = 0
+    solved_cases = 0
+    solved_tasks = 0
+    seen_tasks = 0
+
+    for task_id, train_pairs, test_pairs in tasks:
+        if max_tasks > 0 and seen_tasks >= max_tasks:
+            break
+        seen_tasks += 1
+        program = learn_program(
+            train_pairs,
+            max_depth=max_depth,
+            beam_width=beam_width,
+            lambda_complexity=lambda_complexity,
+        )
+        if program is None:
+            print(f"[FAIL] {task_id}: no program")
+            continue
+
+        task_total = 0
+        task_solved = 0
+        for test_in, test_out in test_pairs:
+            if test_out is None:
+                if require_test_output:
+                    continue
+                else:
+                    print(f"[PRED] {task_id}: {program.describe()}")
+                    print_grid(run_program(program, test_in))
+                    continue
+            pred = run_program(program, test_in)
+            ok = pred == test_out
+            task_total += 1
+            task_solved += int(ok)
+
+        if task_total == 0:
+            continue
+        total_cases += task_total
+        solved_cases += task_solved
+        if task_solved == task_total:
+            solved_tasks += 1
+        print(
+            f"[TASK] {task_id} solved_cases={task_solved}/{task_total} program={program.describe()}"
+        )
+
+    if total_cases == 0:
+        print("No evaluable ARC test cases (missing test outputs or filtered out).")
+        return
+    print(
+        f"\nARC dir case_accuracy={solved_cases}/{total_cases}={solved_cases/max(total_cases,1):.4f} "
+        f"task_accuracy={solved_tasks}/{seen_tasks}={solved_tasks/max(seen_tasks,1):.4f}"
+    )
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="ARC AGI MVP")
-    p.add_argument("--mode", choices=["demo", "eval"], default="demo")
+    p.add_argument("--mode", choices=["demo", "eval", "arcdir"], default="demo")
     p.add_argument("--max-depth", type=int, default=2)
     p.add_argument("--beam-width", type=int, default=20)
     p.add_argument("--lambda-complexity", type=float, default=0.05)
+    p.add_argument("--arc-dir", type=str, default="")
+    p.add_argument("--max-tasks", type=int, default=0, help="0 means all tasks")
+    p.add_argument("--require-test-output", action="store_true")
     return p.parse_args()
 
 
@@ -465,6 +561,19 @@ def main() -> None:
             max_depth=args.max_depth,
             beam_width=args.beam_width,
             lambda_complexity=args.lambda_complexity,
+        )
+        return
+    if args.mode == "arcdir":
+        if not args.arc_dir:
+            print("Provide --arc-dir for arcdir mode.")
+            return
+        evaluate_arc_directory(
+            arc_dir=args.arc_dir,
+            max_depth=args.max_depth,
+            beam_width=args.beam_width,
+            lambda_complexity=args.lambda_complexity,
+            max_tasks=args.max_tasks,
+            require_test_output=args.require_test_output,
         )
         return
 

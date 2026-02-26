@@ -73,6 +73,12 @@ Evaluate:
 python3 zork_mvp_agent.py --mode eval --episodes 100 --max-steps 25
 ```
 
+Interactive (for real text-game transcripts):
+
+```bash
+python3 zork_mvp_agent.py --mode interact --max-steps 200 --planning-depth 2
+```
+
 ## 2) ARC AGI (abstraction + composability)
 
 File: `arc_agi_mvp.py`
@@ -95,6 +101,12 @@ Evaluate toy suite:
 
 ```bash
 python3 arc_agi_mvp.py --mode eval
+```
+
+Evaluate local ARC JSON directory:
+
+```bash
+python3 arc_agi_mvp.py --mode arcdir --arc-dir /path/to/arc/tasks --require-test-output
 ```
 
 Current toy baseline:
