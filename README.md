@@ -44,3 +44,42 @@ python3 mvp_symbolic_predictor.py --source quadratic --online-steps 20
 
 - Current dynamics model is one-step autoregressive: `x_(t+1) = f(x_t, t)`.
 - This is a strawman symbolic learner, not full theorem-level symbolic regression.
+
+---
+
+# Incremental Sub-Goals
+
+## 1) Zork (text-world exploration)
+
+File: `zork_mvp_agent.py`
+
+What it implements:
+
+- Action selection with exploration-exploitation (UCB).
+- Feedback shaping from textual responses.
+- Tiny memory over seen tokens.
+- Toy Zork-like environment for local validation.
+
+Run:
+
+```bash
+python3 zork_mvp_agent.py
+```
+
+## 2) ARC AGI (abstraction + composability)
+
+File: `arc_agi_mvp.py`
+
+What it implements:
+
+- Searches compositional programs:
+  - spatial transform (`id`, rotations, flips)
+  - optional inferred color map
+- Learns from train input/output pairs.
+- Applies learned program to a test input.
+
+Run:
+
+```bash
+python3 arc_agi_mvp.py
+```
