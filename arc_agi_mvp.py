@@ -203,6 +203,19 @@ DSL_OPS: List[Tuple[str, Callable[[Grid], Grid]]] = [
     ("crop_largest_object", crop_largest_object),
     ("move_largest_object_topleft", move_largest_object_topleft),
 ]
+OP_FN = dict(DSL_OPS)
+INVERSE_OP = {
+    "rot90": "rot270",
+    "rot270": "rot90",
+    "shift_left": "shift_right",
+    "shift_right": "shift_left",
+    "shift_up": "shift_down",
+    "shift_down": "shift_up",
+    "flip_h": "flip_h",
+    "flip_v": "flip_v",
+}
+SIZE_REDUCERS = {"crop_nonzero_bbox", "trim_zero_border", "crop_largest_object"}
+OBJECT_OPS = {"keep_largest_object", "crop_largest_object", "move_largest_object_topleft"}
 
 
 def infer_color_map(inp: Grid, out: Grid) -> Optional[Dict[int, int]]:
@@ -246,10 +259,9 @@ class Program:
 
 
 def run_steps(inp: Grid, steps: Sequence[str]) -> Grid:
-    fns = dict(DSL_OPS)
     out = inp
     for s in steps:
-        out = fns[s](out)
+        out = OP_FN[s](out)
     return out
 
 
@@ -276,13 +288,37 @@ class CandidateScore:
     objective: float
 
 
-def score_steps(train_pairs: Sequence[Tuple[Grid, Grid]], steps: Sequence[str], lambda_complexity: float) -> CandidateScore:
-    total = 0
-    for inp, out in train_pairs:
-        pred = run_steps(inp, steps)
-        total += hamming_loss(pred, out)
-    objective = float(total) + lambda_complexity * len(steps)
-    return CandidateScore(steps=tuple(steps), fit_loss=total, objective=objective)
+def can_extend(steps: Sequence[str], op: str) -> bool:
+    if op == "id":
+        return False
+    if not steps:
+        return True
+    prev = steps[-1]
+    if prev == op:
+        return False
+    if INVERSE_OP.get(prev) == op:
+        return False
+    if prev in SIZE_REDUCERS and op in SIZE_REDUCERS:
+        return False
+    if sum(int(s in OBJECT_OPS) for s in steps) >= 1 and op in OBJECT_OPS:
+        return False
+    return True
+
+
+def train_signature(train_pairs: Sequence[Tuple[Grid, Grid]], steps: Sequence[str]) -> Tuple:
+    sig = []
+    for inp, _ in train_pairs:
+        out = run_steps(inp, steps)
+        h = len(out)
+        w = len(out[0]) if out else 0
+        s = 0
+        nz = 0
+        for row in out:
+            for v in row:
+                s += v
+                nz += int(v != 0)
+        sig.append((h, w, s, nz))
+    return tuple(sig)
 
 
 def infer_map_for_steps(
@@ -385,19 +421,19 @@ def learn_program(
             break
 
         next_candidates: List[CandidateScore] = []
+        semantic_best: Dict[Tuple, CandidateScore] = {}
         for cand in beam:
             for op_name, _ in DSL_OPS:
+                if not can_extend(cand.steps, op_name):
+                    continue
                 steps = list(cand.steps) + [op_name]
-                next_candidates.append(score_steps(train_pairs, steps, lambda_complexity))
-        next_candidates.sort(key=lambda x: x.objective)
-
-        dedup: Dict[Tuple[str, ...], CandidateScore] = {}
-        for cand in next_candidates:
-            if cand.steps not in dedup:
-                dedup[cand.steps] = cand
-            if len(dedup) >= beam_width:
-                break
-        beam = list(dedup.values())
+                scored = score_steps(train_pairs, steps, lambda_complexity)
+                sem_key = train_signature(train_pairs, steps)
+                prev_best = semantic_best.get(sem_key)
+                if prev_best is None or scored.objective < prev_best.objective:
+                    semantic_best[sem_key] = scored
+        next_candidates = sorted(semantic_best.values(), key=lambda x: x.objective)
+        beam = next_candidates[:beam_width]
 
     if best_program is None and best_spatial_only is not None:
         best_program = Program(steps=best_spatial_only.steps, color_map=None)
@@ -622,6 +658,7 @@ def evaluate_arc_directory(
     lambda_complexity: float,
     max_tasks: int,
     require_test_output: bool,
+    debug_dir: str = "",
 ) -> None:
     tasks = load_arc_tasks(arc_dir)
     if not tasks:
@@ -649,6 +686,7 @@ def evaluate_arc_directory(
 
         task_total = 0
         task_solved = 0
+        debug_rows: List[dict] = []
         for test_in, test_out in test_pairs:
             if test_out is None:
                 if require_test_output:
@@ -661,6 +699,15 @@ def evaluate_arc_directory(
             ok = pred == test_out
             task_total += 1
             task_solved += int(ok)
+            debug_rows.append(
+                {
+                    "test_input": [list(row) for row in test_in],
+                    "expected_output": [list(row) for row in test_out],
+                    "predicted_output": [list(row) for row in pred],
+                    "correct": ok,
+                    "hamming_loss": hamming_loss(pred, test_out),
+                }
+            )
 
         if task_total == 0:
             continue
@@ -671,6 +718,19 @@ def evaluate_arc_directory(
         print(
             f"[TASK] {task_id} solved_cases={task_solved}/{task_total} program={program.describe()}"
         )
+        if debug_dir:
+            out_dir = Path(debug_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "task_id": task_id,
+                "program_steps": list(program.steps),
+                "program_color_map": program.color_map,
+                "task_solved_cases": task_solved,
+                "task_total_cases": task_total,
+                "tests": debug_rows,
+            }
+            with (out_dir / f"{task_id}.debug.json").open("w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
 
     if total_cases == 0:
         print("No evaluable ARC test cases (missing test outputs or filtered out).")
@@ -690,6 +750,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--arc-dir", type=str, default="")
     p.add_argument("--max-tasks", type=int, default=0, help="0 means all tasks")
     p.add_argument("--require-test-output", action="store_true")
+    p.add_argument("--debug-dir", type=str, default="")
     return p.parse_args()
 
 
@@ -713,6 +774,7 @@ def main() -> None:
             lambda_complexity=args.lambda_complexity,
             max_tasks=args.max_tasks,
             require_test_output=args.require_test_output,
+            debug_dir=args.debug_dir,
         )
         return
 

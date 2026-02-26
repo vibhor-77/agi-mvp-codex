@@ -16,6 +16,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lambda-complexity", type=float, default=0.05)
     p.add_argument("--max-tasks", type=int, default=0, help="0 means all tasks")
     p.add_argument("--require-test-output", action="store_true")
+    p.add_argument("--debug-dir", type=str, default="")
     return p.parse_args()
 
 
@@ -28,6 +29,7 @@ def main() -> None:
         lambda_complexity=args.lambda_complexity,
         max_tasks=args.max_tasks,
         require_test_output=args.require_test_output,
+        debug_dir=args.debug_dir,
     )
 
 

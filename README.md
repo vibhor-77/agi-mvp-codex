@@ -129,6 +129,12 @@ Or via adapter:
 python3 arc_benchmark_runner.py --arc-dir /path/to/arc/tasks --require-test-output
 ```
 
+Write per-task debug artifacts:
+
+```bash
+python3 arc_benchmark_runner.py --arc-dir /path/to/arc/tasks --debug-dir /path/to/debug
+```
+
 Run auto episodes on a Jericho-compatible game file:
 
 ```bash

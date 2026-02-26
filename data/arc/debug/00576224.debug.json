@@ -1,0 +1,84 @@
+{
+  "task_id": "00576224",
+  "program_steps": [
+    "shift_left",
+    "crop_nonzero_bbox"
+  ],
+  "program_color_map": null,
+  "task_solved_cases": 0,
+  "task_total_cases": 1,
+  "tests": [
+    {
+      "test_input": [
+        [
+          3,
+          2
+        ],
+        [
+          7,
+          8
+        ]
+      ],
+      "expected_output": [
+        [
+          3,
+          2,
+          3,
+          2,
+          3,
+          2
+        ],
+        [
+          7,
+          8,
+          7,
+          8,
+          7,
+          8
+        ],
+        [
+          2,
+          3,
+          2,
+          3,
+          2,
+          3
+        ],
+        [
+          8,
+          7,
+          8,
+          7,
+          8,
+          7
+        ],
+        [
+          3,
+          2,
+          3,
+          2,
+          3,
+          2
+        ],
+        [
+          7,
+          8,
+          7,
+          8,
+          7,
+          8
+        ]
+      ],
+      "predicted_output": [
+        [
+          2
+        ],
+        [
+          8
+        ]
+      ],
+      "correct": false,
+      "hamming_loss": 67
+    }
+  ]
+}
