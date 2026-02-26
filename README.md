@@ -23,6 +23,47 @@ This MVP implements a small "abstraction + composability" learner:
   - complexity penalty (`MSE + lambda * complexity`)
 - It rolls the model forward to predict the next `N` tokens.
 
+## 4 Pillars -> Architecture -> Results
+
+The project is organized around these 4 pillars:
+
+1. `Feedback loops`
+2. `Approximability`
+3. `Abstraction and composability`
+4. `Exploration`
+
+These pillars are implemented as a compounding loop:
+
+- Better abstractions/compositions create better candidate programs or policies.
+- Better approximations score and rank those candidates more reliably.
+- Better exploration finds higher-value hypotheses/actions.
+- Feedback from outcomes updates memory, scores, and future search bias.
+
+How this maps to code:
+
+- `Feedback loops`
+  - `mvp_symbolic_predictor.py`: `--online-steps` expanding-window refit loop.
+  - `zork_mvp_agent.py`: state/action stats, transition counts, goal-progress rewards, planning updates.
+  - `arc_agi_mvp.py` + `arc_benchmark_runner.py`: train/test fit loop, debug artifacts, repeated split evaluation.
+- `Approximability`
+  - `mvp_symbolic_predictor.py`: ridge regression for coefficient fitting, MSE-based objective.
+  - `arc_agi_mvp.py`: exact and soft color-map inference, hamming-loss scoring, complexity-regularized objective.
+  - `arc_benchmark_runner.py`: pooled metrics + confidence intervals over repeated splits.
+- `Abstraction and composability`
+  - `mvp_symbolic_predictor.py`: compositional symbolic expression library and candidate model search.
+  - `arc_agi_mvp.py`: compositional DSL + beam search over program steps (spatial/object/relational operators).
+  - `zork_mvp_agent.py`: compositional policy terms (global reward, local reward, novelty, affordance, lookahead).
+- `Exploration`
+  - `zork_mvp_agent.py`: UCB-style exploration plus novelty bonuses and repeat penalties.
+  - `arc_agi_mvp.py`: beam search with typed constraints and semantic dedup to explore more useful hypotheses.
+  - `arc_benchmark_runner.py`: deterministic split sweeps (`--num-splits`) to explore robustness across partitions.
+
+Why this architecture worked so far:
+
+- ARC improved from early near-zero real-task solve rate to full solve on the current local set (`7/7` cases, `6/6` tasks) by iteratively expanding compositional operators, improving scoring, and using feedback/debug loops.
+- Zork agent moved from toy exploration to state-aware, planning-guided action selection with automatic and interactive benchmark paths.
+- The metrics pipeline (`summary json/csv`, `history jsonl`, `plot_metrics.py`) closes the loop so architecture changes are tied to measurable gains, not anecdotal demos.
+
 ## Run
 
 ```bash
