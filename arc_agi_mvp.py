@@ -142,6 +142,34 @@ def connected_components(g: Grid) -> List[List[Tuple[int, int]]]:
     return comps
 
 
+def connected_components_of_color(g: Grid, color: int) -> List[List[Tuple[int, int]]]:
+    h = len(g)
+    w = len(g[0])
+    seen = [[False for _ in range(w)] for _ in range(h)]
+    comps: List[List[Tuple[int, int]]] = []
+    dirs = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+    for r in range(h):
+        for c in range(w):
+            if seen[r][c] or g[r][c] != color:
+                continue
+            stack = [(r, c)]
+            seen[r][c] = True
+            comp: List[Tuple[int, int]] = []
+            while stack:
+                cr, cc = stack.pop()
+                comp.append((cr, cc))
+                for dr, dc in dirs:
+                    nr, nc = cr + dr, cc + dc
+                    if nr < 0 or nr >= h or nc < 0 or nc >= w:
+                        continue
+                    if seen[nr][nc] or g[nr][nc] != color:
+                        continue
+                    seen[nr][nc] = True
+                    stack.append((nr, nc))
+            comps.append(comp)
+    return comps
+
+
 def keep_largest_object(g: Grid) -> Grid:
     h = len(g)
     w = len(g[0])
@@ -186,6 +214,172 @@ def move_largest_object_topleft(g: Grid) -> Grid:
     return tuple(tuple(row) for row in out)
 
 
+def tile3_alt_flip_h(g: Grid) -> Grid:
+    """Repeat 3x3; middle vertical block uses horizontal flip."""
+    h = len(g)
+    w = len(g[0])
+    out_rows: List[List[int]] = []
+    for block_r in range(3):
+        src = flip_h(g) if (block_r % 2 == 1) else g
+        for r in range(h):
+            row: List[int] = []
+            for _ in range(3):
+                row.extend(src[r])
+            out_rows.append(row)
+    return tuple(tuple(row) for row in out_rows)
+
+
+def dominant_nonzero_color(g: Grid) -> Optional[int]:
+    counts: Dict[int, int] = {}
+    for row in g:
+        for v in row:
+            if v == 0:
+                continue
+            counts[v] = counts.get(v, 0) + 1
+    if not counts:
+        return None
+    return max(counts.items(), key=lambda kv: kv[1])[0]
+
+
+def crop_color_bbox(g: Grid, color: int) -> Grid:
+    h = len(g)
+    w = len(g[0])
+    rows = []
+    cols = []
+    for r in range(h):
+        for c in range(w):
+            if g[r][c] == color:
+                rows.append(r)
+                cols.append(c)
+    if not rows:
+        return ((0,),)
+    r0, r1 = min(rows), max(rows)
+    c0, c1 = min(cols), max(cols)
+    return tuple(
+        tuple(color if g[r][c] == color else 0 for c in range(c0, c1 + 1))
+        for r in range(r0, r1 + 1)
+    )
+
+
+def tile_dominant_by_other_count_h(g: Grid) -> Grid:
+    """Tile dominant-color motif horizontally by count(other-color cells)."""
+    dom = dominant_nonzero_color(g)
+    if dom is None:
+        return g
+    motif = crop_color_bbox(g, dom)
+    reps = 0
+    for row in g:
+        for v in row:
+            if v != 0 and v != dom:
+                reps += 1
+    reps = max(reps, 1)
+    mh = len(motif)
+    mw = len(motif[0])
+    out = []
+    for r in range(mh):
+        row: List[int] = []
+        for _ in range(reps):
+            row.extend(motif[r])
+        out.append(row)
+    return tuple(tuple(row) for row in out)
+
+
+def fill_rect2_rings_by_size_palette(g: Grid) -> Grid:
+    """Fill interior of color-2 rectangular rings with size-coded colors."""
+    h = len(g)
+    w = len(g[0])
+    out = [list(row) for row in g]
+    comps = connected_components_of_color(g, 2)
+    for comp in comps:
+        rows = [r for r, _ in comp]
+        cols = [c for _, c in comp]
+        r0, r1 = min(rows), max(rows)
+        c0, c1 = min(cols), max(cols)
+        bh = r1 - r0 + 1
+        bw = c1 - c0 + 1
+        if bh < 3 or bw < 3:
+            continue
+
+        ring_like = True
+        comp_set = set(comp)
+        for rr in range(r0, r1 + 1):
+            for cc in range(c0, c1 + 1):
+                on_border = rr in (r0, r1) or cc in (c0, c1)
+                if on_border and (rr, cc) not in comp_set:
+                    ring_like = False
+                    break
+            if not ring_like:
+                break
+        if not ring_like:
+            continue
+
+        interior_area = (bh - 2) * (bw - 2)
+        if interior_area <= 9:
+            fill = 8
+        elif interior_area <= 25:
+            fill = 4
+        else:
+            fill = 3
+
+        for rr in range(r0 + 1, r1):
+            for cc in range(c0 + 1, c1):
+                if out[rr][cc] == 0:
+                    out[rr][cc] = fill
+    return tuple(tuple(row) for row in out)
+
+
+def bbox_of_component(comp: Sequence[Tuple[int, int]]) -> Tuple[int, int, int, int]:
+    rows = [r for r, _ in comp]
+    cols = [c for _, c in comp]
+    return min(rows), max(rows), min(cols), max(cols)
+
+
+def extract_component_patch(g: Grid, comp: Sequence[Tuple[int, int]]) -> Grid:
+    r0, r1, c0, c1 = bbox_of_component(comp)
+    return tuple(tuple(g[r][c] for c in range(c0, c1 + 1)) for r in range(r0, r1 + 1))
+
+
+def diagonal_chain_pack_by_x(g: Grid) -> Grid:
+    """Sort components by x and place with overlap chain: (h-1, w-1) deltas."""
+    comps = connected_components(g)
+    if not comps:
+        return g
+    # Keep only meaningful nonzero components.
+    comps = [c for c in comps if c]
+    if not comps:
+        return g
+    comps.sort(key=lambda c: (bbox_of_component(c)[2], bbox_of_component(c)[0]))
+
+    h = len(g)
+    w = len(g[0])
+    out = [[0 for _ in range(w)] for _ in range(h)]
+
+    anchor_r = 0
+    anchor_c = 0
+    prev_h = 1
+    prev_w = 1
+    for i, comp in enumerate(comps):
+        patch = extract_component_patch(g, comp)
+        ph = len(patch)
+        pw = len(patch[0]) if patch else 0
+        if i == 0:
+            anchor_r, anchor_c = 0, 0
+        else:
+            anchor_r = anchor_r + max(prev_h - 1, 0)
+            anchor_c = anchor_c + max(prev_w - 1, 0)
+        for r in range(ph):
+            for c in range(pw):
+                v = patch[r][c]
+                if v == 0:
+                    continue
+                rr = anchor_r + r
+                cc = anchor_c + c
+                if 0 <= rr < h and 0 <= cc < w:
+                    out[rr][cc] = v
+        prev_h, prev_w = ph, pw
+    return tuple(tuple(row) for row in out)
+
+
 DSL_OPS: List[Tuple[str, Callable[[Grid], Grid]]] = [
     ("id", identity),
     ("rot90", rot90),
@@ -202,6 +396,10 @@ DSL_OPS: List[Tuple[str, Callable[[Grid], Grid]]] = [
     ("keep_largest_object", keep_largest_object),
     ("crop_largest_object", crop_largest_object),
     ("move_largest_object_topleft", move_largest_object_topleft),
+    ("tile3_alt_flip_h", tile3_alt_flip_h),
+    ("tile_dominant_by_other_count_h", tile_dominant_by_other_count_h),
+    ("fill_rect2_rings_by_size_palette", fill_rect2_rings_by_size_palette),
+    ("diagonal_chain_pack_by_x", diagonal_chain_pack_by_x),
 ]
 OP_FN = dict(DSL_OPS)
 INVERSE_OP = {
@@ -250,9 +448,16 @@ def apply_color_map(g: Grid, cmap: Dict[int, int]) -> Grid:
 class Program:
     steps: Tuple[str, ...]
     color_map: Optional[Dict[int, int]]
+    marker_source_color: Optional[int] = None
+    marker_pattern_map: Optional[Dict[str, int]] = None
 
     def describe(self) -> str:
         prefix = " -> ".join(self.steps) if self.steps else "id"
+        if self.marker_pattern_map and self.marker_source_color is not None:
+            return (
+                f"{prefix} -> marker_rule(src={self.marker_source_color}, "
+                f"patterns={len(self.marker_pattern_map)})"
+            )
         if self.color_map:
             return f"{prefix} -> color_map{self.color_map}"
         return prefix
@@ -356,6 +561,64 @@ def infer_color_map_soft_for_steps(
     return cmap
 
 
+def count_nonzero_by_color(g: Grid) -> Dict[int, int]:
+    counts: Dict[int, int] = {}
+    for row in g:
+        for v in row:
+            if v == 0:
+                continue
+            counts[v] = counts.get(v, 0) + 1
+    return counts
+
+
+def marker_pattern_key(inp: Grid, source_color: int) -> Optional[str]:
+    counts = count_nonzero_by_color(inp)
+    marker_colors = [c for c in counts.keys() if c != source_color]
+    if not marker_colors:
+        return None
+    marker_color = min(marker_colors, key=lambda c: counts[c])
+    cells = [(r, c) for r in range(len(inp)) for c in range(len(inp[0])) if inp[r][c] == marker_color]
+    if not cells:
+        return None
+    rows = [r for r, _ in cells]
+    cols = [c for _, c in cells]
+    r0, r1 = min(rows), max(rows)
+    c0, c1 = min(cols), max(cols)
+    bits = []
+    for r in range(r0, r1 + 1):
+        row_bits = []
+        for c in range(c0, c1 + 1):
+            row_bits.append("1" if inp[r][c] == marker_color else "0")
+        bits.append("".join(row_bits))
+    return "/".join(bits)
+
+
+def infer_marker_rule_for_steps(
+    train_pairs: Sequence[Tuple[Grid, Grid]], steps: Sequence[str]
+) -> Optional[Tuple[int, Dict[str, int]]]:
+    src_color: Optional[int] = None
+    pattern_to_target: Dict[str, int] = {}
+    for inp, out in train_pairs:
+        pred = run_steps(inp, steps)
+        src = dominant_nonzero_color(pred)
+        tgt = dominant_nonzero_color(out)
+        if src is None or tgt is None:
+            return None
+        key = marker_pattern_key(inp, src)
+        if key is None:
+            return None
+        if src_color is None:
+            src_color = src
+        if src_color != src:
+            return None
+        if key in pattern_to_target and pattern_to_target[key] != tgt:
+            return None
+        pattern_to_target[key] = tgt
+    if src_color is None or not pattern_to_target:
+        return None
+    return src_color, pattern_to_target
+
+
 def score_steps(
     train_pairs: Sequence[Tuple[Grid, Grid]],
     steps: Sequence[str],
@@ -412,6 +675,28 @@ def learn_program(
                     if obj < best_obj:
                         best_obj = obj
                         best_program = program
+            marker_rule = infer_marker_rule_for_steps(train_pairs, cand.steps)
+            if marker_rule is not None:
+                src_color, pattern_map = marker_rule
+                mr_loss = 0
+                for inp, out in train_pairs:
+                    pred = run_steps(inp, cand.steps)
+                    key = marker_pattern_key(inp, src_color)
+                    if key in pattern_map:
+                        tgt = pattern_map[key]
+                        pred = tuple(
+                            tuple(tgt if v == src_color else v for v in row) for row in pred
+                        )
+                    mr_loss += hamming_loss(pred, out)
+                mr_obj = float(mr_loss) + lambda_complexity * (len(cand.steps) + 2)
+                if mr_obj < best_obj:
+                    best_obj = mr_obj
+                    best_program = Program(
+                        steps=cand.steps,
+                        color_map=None,
+                        marker_source_color=src_color,
+                        marker_pattern_map=pattern_map,
+                    )
             # Allow no color map only if the raw (unmapped) prediction is exact.
             if cand.raw_loss == 0 and cand.objective < best_obj:
                 best_obj = cand.objective
@@ -442,6 +727,11 @@ def learn_program(
 
 def run_program(program: Program, inp: Grid) -> Grid:
     out = run_steps(inp, program.steps)
+    if program.marker_pattern_map and program.marker_source_color is not None:
+        key = marker_pattern_key(inp, program.marker_source_color)
+        if key in program.marker_pattern_map:
+            tgt = program.marker_pattern_map[key]
+            out = tuple(tuple(tgt if v == program.marker_source_color else v for v in row) for row in out)
     if program.color_map:
         out = apply_color_map(out, program.color_map)
     return out

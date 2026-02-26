@@ -1,14 +1,13 @@
 {
   "task_id": "4852f2fa",
   "program_steps": [
-    "crop_largest_object",
-    "rot90"
+    "tile_dominant_by_other_count_h"
   ],
   "program_color_map": {
     "0": 0,
     "8": 8
   },
-  "task_solved_cases": 0,
+  "task_solved_cases": 2,
   "task_total_cases": 2,
   "tests": [
     {
@@ -143,16 +142,30 @@
         [
           8,
           8,
-          8
+          0,
+          8,
+          8,
+          0
         ],
         [
           8,
           0,
+          8,
+          8,
+          0,
           8
+        ],
+        [
+          8,
+          8,
+          0,
+          8,
+          8,
+          0
         ]
       ],
-      "correct": false,
-      "hamming_loss": 33
+      "correct": true,
+      "hamming_loss": 0
     },
     {
       "test_input": [
@@ -304,9 +317,27 @@
         [
           0,
           8,
+          0,
+          0,
+          8,
+          0,
+          0,
+          8,
+          0,
+          0,
+          8,
           0
         ],
         [
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
           8,
           8,
           8
@@ -314,11 +345,20 @@
         [
           0,
           8,
+          0,
+          0,
+          8,
+          0,
+          0,
+          8,
+          0,
+          0,
+          8,
           0
         ]
       ],
-      "correct": false,
-      "hamming_loss": 54
+      "correct": true,
+      "hamming_loss": 0
     }
   ]
 }

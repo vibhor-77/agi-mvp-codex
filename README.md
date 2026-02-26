@@ -145,3 +145,8 @@ Current toy baseline:
 
 - Zork toy solve rate: `1.000` over 100 episodes
 - ARC toy suite solve rate: `3/3`
+
+Current local ARC benchmark baseline (`data/arc/tasks` in this workspace):
+
+- case accuracy: `6/7 = 0.8571`
+- task accuracy: `5/6 = 0.8333`
