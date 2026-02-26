@@ -229,9 +229,12 @@ def learn_program(
     beam: List[CandidateScore] = [score_steps(train_pairs, [], lambda_complexity)]
     best_program: Optional[Program] = None
     best_obj = float("inf")
+    best_spatial_only: Optional[CandidateScore] = None
 
     for depth in range(max_depth + 1):
         for cand in beam:
+            if best_spatial_only is None or cand.objective < best_spatial_only.objective:
+                best_spatial_only = cand
             cmap = infer_map_for_steps(train_pairs, cand.steps)
             if cmap is not None:
                 program = Program(steps=cand.steps, color_map=cmap)
@@ -262,6 +265,8 @@ def learn_program(
                 break
         beam = list(dedup.values())
 
+    if best_program is None and best_spatial_only is not None:
+        best_program = Program(steps=best_spatial_only.steps, color_map=None)
     return best_program
 
 

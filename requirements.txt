@@ -1,0 +1,2 @@
+# Core dependencies for local MVP runs and benchmark wrappers.
+# Intentionally empty: current project runs on Python stdlib.

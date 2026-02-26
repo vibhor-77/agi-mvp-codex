@@ -1,0 +1,3 @@
+# Optional dependencies for automatic Zork/Jericho episodes.
+# Jericho can require system build tooling depending on your platform.
+jericho>=3.3.0

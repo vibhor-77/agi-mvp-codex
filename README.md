@@ -1,5 +1,19 @@
 # AGI MVP: Compositional Symbolic Predictor
 
+## Quick Start
+
+```bash
+./setup.sh
+source .venv/bin/activate
+```
+
+Optional Zork/Jericho dependencies:
+
+```bash
+./setup.sh --with-zork
+source .venv/bin/activate
+```
+
 This MVP implements a small "abstraction + composability" learner:
 
 - It builds candidate symbolic basis functions from primitives (`x`, `t`, constants, trig, polynomial, arithmetic composition).
@@ -107,6 +121,18 @@ Evaluate local ARC JSON directory:
 
 ```bash
 python3 arc_agi_mvp.py --mode arcdir --arc-dir /path/to/arc/tasks --require-test-output
+```
+
+Or via adapter:
+
+```bash
+python3 arc_benchmark_runner.py --arc-dir /path/to/arc/tasks --require-test-output
+```
+
+Run auto episodes on a Jericho-compatible game file:
+
+```bash
+python3 zork_jericho_adapter.py --game-path /path/to/zork1.z5 --episodes 20 --max-steps 200
 ```
 
 Current toy baseline:
