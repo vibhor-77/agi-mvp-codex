@@ -159,6 +159,12 @@ Append compact run history (JSONL):
 python3 arc_benchmark_runner.py --mode split --arc-dir /path/to/arc/tasks --num-splits 5 --history-jsonl /path/to/history.jsonl
 ```
 
+Render history dashboard:
+
+```bash
+python3 plot_metrics.py --history-jsonl /path/to/history.jsonl --out-html /path/to/history_dashboard.html --out-text /path/to/history_latest.txt
+```
+
 Run auto episodes on a Jericho-compatible game file:
 
 ```bash
