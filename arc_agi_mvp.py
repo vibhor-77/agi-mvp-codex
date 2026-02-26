@@ -113,6 +113,79 @@ def trim_zero_border(g: Grid) -> Grid:
     return out
 
 
+def connected_components(g: Grid) -> List[List[Tuple[int, int]]]:
+    h = len(g)
+    w = len(g[0])
+    seen = [[False for _ in range(w)] for _ in range(h)]
+    comps: List[List[Tuple[int, int]]] = []
+    dirs = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+    for r in range(h):
+        for c in range(w):
+            if seen[r][c] or g[r][c] == 0:
+                continue
+            color = g[r][c]
+            stack = [(r, c)]
+            seen[r][c] = True
+            comp: List[Tuple[int, int]] = []
+            while stack:
+                cr, cc = stack.pop()
+                comp.append((cr, cc))
+                for dr, dc in dirs:
+                    nr, nc = cr + dr, cc + dc
+                    if nr < 0 or nr >= h or nc < 0 or nc >= w:
+                        continue
+                    if seen[nr][nc] or g[nr][nc] != color:
+                        continue
+                    seen[nr][nc] = True
+                    stack.append((nr, nc))
+            comps.append(comp)
+    return comps
+
+
+def keep_largest_object(g: Grid) -> Grid:
+    h = len(g)
+    w = len(g[0])
+    out = [[0 for _ in range(w)] for _ in range(h)]
+    comps = connected_components(g)
+    if not comps:
+        return g
+    largest = max(comps, key=len)
+    for r, c in largest:
+        out[r][c] = g[r][c]
+    return tuple(tuple(row) for row in out)
+
+
+def crop_largest_object(g: Grid) -> Grid:
+    comps = connected_components(g)
+    if not comps:
+        return g
+    largest = max(comps, key=len)
+    rows = [r for r, _ in largest]
+    cols = [c for _, c in largest]
+    r0, r1 = min(rows), max(rows)
+    c0, c1 = min(cols), max(cols)
+    return tuple(tuple(g[r][c] for c in range(c0, c1 + 1)) for r in range(r0, r1 + 1))
+
+
+def move_largest_object_topleft(g: Grid) -> Grid:
+    h = len(g)
+    w = len(g[0])
+    comps = connected_components(g)
+    if not comps:
+        return g
+    largest = max(comps, key=len)
+    rows = [r for r, _ in largest]
+    cols = [c for _, c in largest]
+    r0, c0 = min(rows), min(cols)
+    out = [[0 for _ in range(w)] for _ in range(h)]
+    for r, c in largest:
+        nr = r - r0
+        nc = c - c0
+        if 0 <= nr < h and 0 <= nc < w:
+            out[nr][nc] = g[r][c]
+    return tuple(tuple(row) for row in out)
+
+
 DSL_OPS: List[Tuple[str, Callable[[Grid], Grid]]] = [
     ("id", identity),
     ("rot90", rot90),
@@ -126,6 +199,9 @@ DSL_OPS: List[Tuple[str, Callable[[Grid], Grid]]] = [
     ("shift_right", shift_right),
     ("crop_nonzero_bbox", crop_nonzero_bbox),
     ("trim_zero_border", trim_zero_border),
+    ("keep_largest_object", keep_largest_object),
+    ("crop_largest_object", crop_largest_object),
+    ("move_largest_object_topleft", move_largest_object_topleft),
 ]
 
 
@@ -194,6 +270,8 @@ def hamming_loss(a: Grid, b: Grid) -> int:
 @dataclass
 class CandidateScore:
     steps: Tuple[str, ...]
+    raw_loss: int
+    mapped_loss: int
     fit_loss: int
     objective: float
 
@@ -220,6 +298,54 @@ def infer_map_for_steps(
     return merge_maps(maps)
 
 
+def infer_color_map_soft_for_steps(
+    train_pairs: Sequence[Tuple[Grid, Grid]], steps: Sequence[str]
+) -> Dict[int, int]:
+    counts: Dict[int, Dict[int, int]] = {}
+    for inp, out in train_pairs:
+        pred = run_steps(inp, steps)
+        if not same_shape(pred, out):
+            continue
+        for r in range(len(pred)):
+            for c in range(len(pred[0])):
+                src = pred[r][c]
+                dst = out[r][c]
+                if src not in counts:
+                    counts[src] = {}
+                counts[src][dst] = counts[src].get(dst, 0) + 1
+    cmap: Dict[int, int] = {}
+    for src, bucket in counts.items():
+        best_dst = max(bucket.items(), key=lambda kv: kv[1])[0]
+        cmap[src] = best_dst
+    return cmap
+
+
+def score_steps(
+    train_pairs: Sequence[Tuple[Grid, Grid]],
+    steps: Sequence[str],
+    lambda_complexity: float,
+) -> CandidateScore:
+    total_raw = 0
+    total_soft = 0
+    soft_map = infer_color_map_soft_for_steps(train_pairs, steps)
+    for inp, out in train_pairs:
+        pred = run_steps(inp, steps)
+        total_raw += hamming_loss(pred, out)
+        if soft_map and same_shape(pred, out):
+            total_soft += hamming_loss(apply_color_map(pred, soft_map), out)
+        else:
+            total_soft += hamming_loss(pred, out)
+    fit = min(total_raw, total_soft)
+    objective = float(fit) + lambda_complexity * len(steps)
+    return CandidateScore(
+        steps=tuple(steps),
+        raw_loss=total_raw,
+        mapped_loss=total_soft,
+        fit_loss=fit,
+        objective=objective,
+    )
+
+
 def learn_program(
     train_pairs: Sequence[Tuple[Grid, Grid]],
     max_depth: int = 2,
@@ -242,8 +368,16 @@ def learn_program(
                 if obj < best_obj:
                     best_obj = obj
                     best_program = program
-            # Also allow no color map if exact fit.
-            if cand.fit_loss == 0 and cand.objective < best_obj:
+            else:
+                soft = infer_color_map_soft_for_steps(train_pairs, cand.steps)
+                if soft:
+                    program = Program(steps=cand.steps, color_map=soft)
+                    obj = cand.objective + lambda_complexity * 2.0
+                    if obj < best_obj:
+                        best_obj = obj
+                        best_program = program
+            # Allow no color map only if the raw (unmapped) prediction is exact.
+            if cand.raw_loss == 0 and cand.objective < best_obj:
                 best_obj = cand.objective
                 best_program = Program(steps=cand.steps, color_map=None)
 
