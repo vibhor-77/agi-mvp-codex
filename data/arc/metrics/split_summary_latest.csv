@@ -1,0 +1,12 @@
+section,seed,split,cases_solved,cases_total,tasks_solved,tasks_total,case_rate,task_rate
+per_seed,20.0,train,6.0,6.0,5.0,5.0,1.000000,1.000000
+per_seed,20.0,val,1.0,1.0,1.0,1.0,1.000000,1.000000
+per_seed,20.0,test,0.0,0.0,0.0,0.0,0.000000,0.000000
+per_seed,21.0,train,4.0,4.0,4.0,4.0,1.000000,1.000000
+per_seed,21.0,val,2.0,2.0,1.0,1.0,1.000000,1.000000
+per_seed,21.0,test,1.0,1.0,1.0,1.0,1.000000,1.000000
+
+section,split,case_rate_mean,case_rate_mean_ci_lo,case_rate_mean_ci_hi,case_rate_pooled,case_rate_pooled_ci_lo,case_rate_pooled_ci_hi,task_rate_mean,task_rate_mean_ci_lo,task_rate_mean_ci_hi,task_rate_pooled,task_rate_pooled_ci_lo,task_rate_pooled_ci_hi
+repeated,train,1.000000,1.000000,1.000000,1.000000,0.722460,1.000000,1.000000,1.000000,1.000000,1.000000,0.700847,1.000000
+repeated,val,1.000000,1.000000,1.000000,1.000000,0.438494,1.000000,1.000000,1.000000,1.000000,1.000000,0.342372,1.000000
+repeated,test,1.000000,1.000000,1.000000,1.000000,0.206543,1.000000,1.000000,1.000000,1.000000,1.000000,0.206543,1.000000

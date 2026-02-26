@@ -1,0 +1,130 @@
+{
+  "config": {
+    "arc_dir": "/Users/vibhorjain/Documents/New project/data/arc/tasks",
+    "max_depth": 2,
+    "beam_width": 20,
+    "lambda_complexity": 0.05,
+    "split_seed_start": 20,
+    "num_splits": 2,
+    "val_frac": 0.15,
+    "test_frac": 0.15
+  },
+  "per_seed": [
+    {
+      "seed": 20.0,
+      "split": "train",
+      "cases_total": 6.0,
+      "cases_solved": 6.0,
+      "tasks_total": 5.0,
+      "tasks_solved": 5.0,
+      "case_rate": 1.0,
+      "task_rate": 1.0
+    },
+    {
+      "seed": 20.0,
+      "split": "val",
+      "cases_total": 1.0,
+      "cases_solved": 1.0,
+      "tasks_total": 1.0,
+      "tasks_solved": 1.0,
+      "case_rate": 1.0,
+      "task_rate": 1.0
+    },
+    {
+      "seed": 20.0,
+      "split": "test",
+      "cases_total": 0.0,
+      "cases_solved": 0.0,
+      "tasks_total": 0.0,
+      "tasks_solved": 0.0,
+      "case_rate": 0.0,
+      "task_rate": 0.0
+    },
+    {
+      "seed": 21.0,
+      "split": "train",
+      "cases_total": 4.0,
+      "cases_solved": 4.0,
+      "tasks_total": 4.0,
+      "tasks_solved": 4.0,
+      "case_rate": 1.0,
+      "task_rate": 1.0
+    },
+    {
+      "seed": 21.0,
+      "split": "val",
+      "cases_total": 2.0,
+      "cases_solved": 2.0,
+      "tasks_total": 1.0,
+      "tasks_solved": 1.0,
+      "case_rate": 1.0,
+      "task_rate": 1.0
+    },
+    {
+      "seed": 21.0,
+      "split": "test",
+      "cases_total": 1.0,
+      "cases_solved": 1.0,
+      "tasks_total": 1.0,
+      "tasks_solved": 1.0,
+      "case_rate": 1.0,
+      "task_rate": 1.0
+    }
+  ],
+  "repeated": {
+    "train": {
+      "cases_total": 10.0,
+      "cases_solved": 10.0,
+      "tasks_total": 9.0,
+      "tasks_solved": 9.0,
+      "case_rate_mean": 1.0,
+      "case_rate_mean_ci_lo": 1.0,
+      "case_rate_mean_ci_hi": 1.0,
+      "case_rate_pooled": 1.0,
+      "case_rate_pooled_ci_lo": 0.7224598312333834,
+      "case_rate_pooled_ci_hi": 1.0,
+      "task_rate_mean": 1.0,
+      "task_rate_mean_ci_lo": 1.0,
+      "task_rate_mean_ci_hi": 1.0,
+      "task_rate_pooled": 1.0,
+      "task_rate_pooled_ci_lo": 0.7008472464490407,
+      "task_rate_pooled_ci_hi": 1.0
+    },
+    "val": {
+      "cases_total": 3.0,
+      "cases_solved": 3.0,
+      "tasks_total": 2.0,
+      "tasks_solved": 2.0,
+      "case_rate_mean": 1.0,
+      "case_rate_mean_ci_lo": 1.0,
+      "case_rate_mean_ci_hi": 1.0,
+      "case_rate_pooled": 1.0,
+      "case_rate_pooled_ci_lo": 0.43849391955098227,
+      "case_rate_pooled_ci_hi": 1.0,
+      "task_rate_mean": 1.0,
+      "task_rate_mean_ci_lo": 1.0,
+      "task_rate_mean_ci_hi": 1.0,
+      "task_rate_pooled": 1.0,
+      "task_rate_pooled_ci_lo": 0.34237195288961925,
+      "task_rate_pooled_ci_hi": 1.0
+    },
+    "test": {
+      "cases_total": 1.0,
+      "cases_solved": 1.0,
+      "tasks_total": 1.0,
+      "tasks_solved": 1.0,
+      "case_rate_mean": 1.0,
+      "case_rate_mean_ci_lo": 1.0,
+      "case_rate_mean_ci_hi": 1.0,
+      "case_rate_pooled": 1.0,
+      "case_rate_pooled_ci_lo": 0.2065432914738929,
+      "case_rate_pooled_ci_hi": 1.0,
+      "task_rate_mean": 1.0,
+      "task_rate_mean_ci_lo": 1.0,
+      "task_rate_mean_ci_hi": 1.0,
+      "task_rate_pooled": 1.0,
+      "task_rate_pooled_ci_lo": 0.2065432914738929,
+      "task_rate_pooled_ci_hi": 1.0
+    }
+  }
+}

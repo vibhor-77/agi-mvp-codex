@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import math
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -309,6 +310,18 @@ def write_summary_csv(path: str, payload: Dict) -> None:
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def append_history_jsonl(path: str, payload: Dict) -> None:
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "config": payload.get("config", {}),
+        "repeated": payload.get("repeated", {}),
+    }
+    with out.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="ARC benchmark runner")
     p.add_argument("--arc-dir", type=str, required=True, help="Directory containing ARC *.json task files")
@@ -325,6 +338,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--num-splits", type=int, default=1, help="Number of consecutive split seeds to evaluate")
     p.add_argument("--summary-json", type=str, default="", help="Optional path to write summary JSON")
     p.add_argument("--summary-csv", type=str, default="", help="Optional path to write summary CSV")
+    p.add_argument("--history-jsonl", type=str, default="", help="Optional path to append compact run summaries")
     return p.parse_args()
 
 
@@ -417,6 +431,9 @@ def main() -> None:
         if args.summary_csv:
             write_summary_csv(args.summary_csv, summary_payload)
             print(f"wrote summary csv: {args.summary_csv}")
+        if args.history_jsonl:
+            append_history_jsonl(args.history_jsonl, summary_payload)
+            print(f"appended history jsonl: {args.history_jsonl}")
         return
 
     evaluate_arc_directory(

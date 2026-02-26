@@ -153,6 +153,12 @@ Export repeated split metrics:
 python3 arc_benchmark_runner.py --mode split --arc-dir /path/to/arc/tasks --num-splits 5 --summary-json /path/to/summary.json --summary-csv /path/to/summary.csv
 ```
 
+Append compact run history (JSONL):
+
+```bash
+python3 arc_benchmark_runner.py --mode split --arc-dir /path/to/arc/tasks --num-splits 5 --history-jsonl /path/to/history.jsonl
+```
+
 Run auto episodes on a Jericho-compatible game file:
 
 ```bash
